@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.17 - 2026-12-03
+
+### Added
+
+- Convert to PDF: new **Markdown to PDF** convert type, backed by PDF.co's `/v1/pdf/convert/from/md` endpoint. Choose **Markdown Text** to convert Markdown passed in directly or from an expression, or **Markdown File URL** to convert a public UTF-8 `.md` file. To convert a binary file from a previous node, upload it with Upload File first and pass the returned URL.
+- Markdown to PDF supports the File Name, Output Links Expiration and Webhook URL options. It does not show page size, orientation, margins or custom profiles, because the endpoint rejects them.
+- The job result includes PDF.co's `warnings` list when present (for example `IMAGE_OMITTED` for an image with a relative path). Images in inline Markdown need absolute or data URLs.
+
 ## 1.0.16 - 2026-10-22
 
 ### Fixed
