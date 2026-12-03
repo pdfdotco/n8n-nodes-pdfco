@@ -58,6 +58,7 @@ This node provides comprehensive PDF processing capabilities through PDF.co's AP
 - Spreadsheet to PDF (CSV, XLS, XLSX, TXT Spreadsheet)
 - Image to PDF (JPG, PNG, TIFF)
 - Email to PDF (MSG or EML)
+- Markdown to PDF (Markdown text or a URL to a .md file)
 
 ### 6. PDF to Other Formats
 - PDF to CSV
