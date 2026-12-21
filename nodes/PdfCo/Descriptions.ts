@@ -107,7 +107,7 @@ export const descriptions: INodeTypeDescription = {
 				{
 					name: 'Convert To PDF',
 					description:
-						'Convert a variety of formats such as URLs, HTML code, documents, spreadsheets, presentations, images, and more into PDF',
+						'Convert a variety of formats such as URLs, HTML code, documents, spreadsheets, presentations, images, Markdown, and more into PDF',
 					value: ActionConstants.ConvertToPDF,
 					action: ActionConstants.ConvertToPDF,
 				},

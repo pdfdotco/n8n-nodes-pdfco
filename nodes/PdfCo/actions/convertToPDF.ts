@@ -1,8 +1,10 @@
 import type { INodeProperties } from 'n8n-workflow';
 import type { IExecuteFunctions, IDataObject } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 import {
 	pdfcoApiRequestWithJobCheck,
 	sanitizeProfiles,
+	toStringParam,
 	ActionConstants,
 } from '../GenericFunctions';
 
@@ -29,6 +31,10 @@ export const description: INodeProperties[] = [
 				value: 'fromImage',
 			},
 			{
+				name: 'Markdown to PDF',
+				value: 'fromMarkdown',
+			},
+			{
 				name: 'XLS to PDF',
 				value: 'fromXls',
 			},
@@ -45,6 +51,30 @@ export const description: INodeProperties[] = [
 		},
 	},
 	{
+		displayName: 'Markdown Source',
+		name: 'markdownSource',
+		type: 'options',
+		options: [
+			{
+				name: 'Markdown Text',
+				value: 'markdown',
+				description: 'Convert Markdown passed in directly or from an expression',
+			},
+			{
+				name: 'Markdown File URL',
+				value: 'url',
+				description: 'Convert a Markdown file from a public URL',
+			},
+		],
+		default: 'markdown',
+		displayOptions: {
+			show: {
+				operation: [ActionConstants.ConvertToPDF],
+				convertType: ['fromMarkdown'],
+			},
+		},
+	},
+	{
 		displayName: 'Source File URL of the File to Convert',
 		name: 'url',
 		type: 'string',
@@ -55,6 +85,44 @@ export const description: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				operation: [ActionConstants.ConvertToPDF],
+				convertType: ['fromCsv', 'fromDocument', 'fromEmail', 'fromImage', 'fromXls', 'fromXlsx'],
+			},
+		},
+	},
+	{
+		displayName: 'Markdown File URL',
+		name: 'url',
+		type: 'string',
+		required: true,
+		default: '',
+		placeholder: 'https://example.com/README.md',
+		description: 'Public URL of a UTF-8 Markdown (.md) file, up to 4 MiB',
+		hint: `Enter a direct, publicly accessible URL to a .md file. To convert a binary file from a previous node, upload it with the Upload File action first and use the returned URL. Relative image paths resolve against this URL. <a href="https://developer.pdf.co/api/pdf-from-markdown" target="_blank">See API docs</a>.`,
+		displayOptions: {
+			show: {
+				operation: [ActionConstants.ConvertToPDF],
+				convertType: ['fromMarkdown'],
+				markdownSource: ['url'],
+			},
+		},
+	},
+	{
+		displayName: 'Markdown',
+		name: 'markdown',
+		type: 'string',
+		typeOptions: {
+			rows: 8,
+		},
+		required: true,
+		default: '',
+		placeholder: '# Hello World',
+		description: 'The Markdown content to convert to PDF (UTF-8, up to 4 MiB)',
+		hint: `Images must use absolute URLs (https://...) or data URLs. Relative paths cannot be resolved and are left out. <a href="https://developer.pdf.co/api/pdf-from-markdown" target="_blank">See API docs</a>.`,
+		displayOptions: {
+			show: {
+				operation: [ActionConstants.ConvertToPDF],
+				convertType: ['fromMarkdown'],
+				markdownSource: ['markdown'],
 			},
 		},
 	},
@@ -127,6 +195,49 @@ export const description: INodeProperties[] = [
 				type: 'number',
 				default: 60,
 				description: 'The expiration time of the output link',
+			},
+			{
+				displayName: 'Webhook URL',
+				name: 'callback',
+				type: 'string',
+				default: '',
+				placeholder: 'https://example.com/callback',
+				description: 'The callback URL or Webhook used to receive the output data',
+				hint: `The callback URL or Webhook used to receive the output data`,
+			},
+		],
+	},
+	{
+		displayName: 'Advanced Options',
+		name: 'advancedOptionsMarkdown',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: {
+			show: {
+				operation: [ActionConstants.ConvertToPDF],
+				convertType: ['fromMarkdown'],
+			},
+		},
+		options: [
+			{
+				displayName: 'File Name',
+				name: 'name',
+				type: 'string',
+				default: '',
+				description: 'Custom name for the output file. If empty, uses markdown.pdf.',
+				hint: 'Custom name for the output file. If empty, uses markdown.pdf.',
+			},
+			{
+				displayName: 'Output Links Expiration (In Minutes)',
+				name: 'expiration',
+				type: 'number',
+				typeOptions: {
+					minValue: 1,
+					maxValue: 10080,
+				},
+				default: 60,
+				description: 'The expiration time of the output link (1 to 10080 minutes)',
 			},
 			{
 				displayName: 'Webhook URL',
@@ -336,6 +447,10 @@ export async function execute(this: IExecuteFunctions, index: number) {
 	// Build body based on option selected
 	const convertType = this.getNodeParameter('convertType', index) as string;
 
+	if (convertType === 'fromMarkdown') {
+		return await executeFromMarkdown.call(this, index);
+	}
+
 	// Build the payload object
 	const body: IDataObject = { async: true };
 	let endpoint: string = '';
@@ -448,6 +563,59 @@ export async function execute(this: IExecuteFunctions, index: number) {
 	sanitizeProfiles(body);
 
 	// Make the API request and return the response in the expected format
+	const responseData = await pdfcoApiRequestWithJobCheck.call(this, endpoint, body);
+	return this.helpers.returnJsonArray(responseData);
+}
+
+/**
+ * Markdown to PDF (/v1/pdf/convert/from/md).
+ * The endpoint is always asynchronous and rejects options it does not support (page size,
+ * margins, orientation, profiles, etc.) with HTTP 400, so only `url` or `markdown`, `name`,
+ * `expiration` and `callback` are sent. `async` is not sent either.
+ */
+async function executeFromMarkdown(this: IExecuteFunctions, index: number) {
+	const endpoint = '/v1/pdf/convert/from/md';
+	const body: IDataObject = {};
+
+	const markdownSource = this.getNodeParameter('markdownSource', index) as string;
+	if (markdownSource === 'url') {
+		const inputUrl = toStringParam(this.getNodeParameter('url', index));
+		if (!inputUrl?.trim()) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'Enter the URL of the Markdown file to convert',
+				{
+					itemIndex: index,
+				},
+			);
+		}
+		body.url = inputUrl.trim();
+	} else {
+		const markdown = toStringParam(this.getNodeParameter('markdown', index));
+		if (!markdown?.trim()) {
+			throw new NodeOperationError(this.getNode(), 'The Markdown to convert is empty', {
+				itemIndex: index,
+			});
+		}
+		body.markdown = markdown;
+	}
+
+	const advancedOptions = this.getNodeParameter(
+		'advancedOptionsMarkdown',
+		index,
+		{},
+	) as IDataObject;
+
+	const fileName = toStringParam(advancedOptions.name);
+	if (fileName) body.name = fileName;
+
+	const callback = toStringParam(advancedOptions.callback);
+	if (callback) body.callback = callback;
+
+	const expiration = advancedOptions.expiration as number | undefined;
+	if (expiration) body.expiration = expiration;
+
+	// Submits the job and polls /v1/job/check; warnings[] on the job result pass through as-is.
 	const responseData = await pdfcoApiRequestWithJobCheck.call(this, endpoint, body);
 	return this.helpers.returnJsonArray(responseData);
 }
